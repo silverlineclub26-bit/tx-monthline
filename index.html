@@ -168,8 +168,9 @@
 
   <!-- 3. 風險策略 -->
   <div class="card" id="cardRisk">
-    <div class="card-title">🧮 風險策略調整<span class="tag">控管單筆風險 · 自動算口數</span><span class="caret">▾</span></div>
+    <div class="card-title">🧮 風險策略調整<span class="tag">暫停試算</span><span class="caret">▾</span></div>
     <div class="card-body">
+      <div hidden aria-hidden="true">
       <div class="cap-field">
         <span>本金</span>
         <input type="number" id="capInput" min="1" step="1" value="10" inputmode="numeric" placeholder="10">
@@ -182,7 +183,8 @@
           <span class="custom-wrap" id="riskCustomWrap"><input type="number" id="riskCustom" class="custom" min="1" max="100" placeholder="自訂" inputmode="numeric"></span>
         </div>
       </div>
-      <div class="result" id="riskBox"></div>
+      </div>
+      <div class="result flat" id="riskBox">口數建議暫停，待計算核對完成再恢復。</div>
     </div>
   </div>
 
@@ -276,55 +278,7 @@ function render(idx) {
   nextBtn.disabled = isLatest;
 }
 
-function renderRisk() {
-  var r = window.__curRec; if (!r) return;
-  var PVV = CT().pv, MG = CT().mg;
-  var baseCap = (parseFloat(capInput.value) || 0) * 10000;   // 輸入本金(萬元)
-  // 即時權益 = 本金 + 未實現損益:價漲離月線變遠時,獲利同步墊高可下口數(與回測一致)
-  var _pl = parseFloat(posLots.value) || 0, _pc = parseFloat(posCost.value) || 0, _pd = window.__posDir || 1;
-  var upnl = (_pl > 0 && _pc > 0) ? (r.close - _pc) * _pd * _pl * PVV : 0;
-  var cap = baseCap + upnl;
-  var RISK = (window.__risk || 10) / 100;
-  var dir = r.dir, m20 = r.ma20, c = r.close;
-  if (dir === 0) {
-    riskBox.textContent = "系統空手 · 無建議口數"; riskBox.className = "result flat";
-    window.__targetLots = 0; renderHint(); return;
-  }
-  if (cap <= 0 || m20 == null) {
-    riskBox.textContent = "請於下方輸入本金"; riskBox.className = "result flat";
-    window.__targetLots = 0; renderHint(); return;
-  }
-  var dist = dir > 0 ? (c - m20) : (m20 - c);
-  // 誠實停損:跌破月線是「隔日收盤確認才出」,續抱那一天平均再吃約 0.7 ATR,故停損距離＝到月線 + 0.7×近10日均幅(最小 1.2%)
-  var atr = r.atr || 0;
-  var stop = Math.max(dist + 0.7 * atr, c * 0.012);
-  var oneLot = stop * PVV;
-  var buf = 0.75 * MG + 0.07 * c * PVV;        // 斷頭緩衝7%:主動管理(停損/減碼)是主防線,這是「跳空開盤來不及反應」的安全氣囊(台指單日可達±10%,7%較保守)
-  var capMax = Math.floor(cap / buf);          // 永遠開著的斷頭防護上限
-  var full = Math.floor(cap * RISK / oneLot);  // 滿倉(風險式)
-  var forced = false;
-  if (full < 1 && capMax >= 1) { full = 1; forced = true; }
-  var capped = false;
-  if (full > capMax) { full = capMax; capped = true; }
-  if (full < 1) {
-    riskBox.textContent = "建議 0 口 · 本金不足一口保證金 NT$" + fmt(MG, 0);
-    riskBox.className = "result flat";
-    window.__targetLots = 0; renderHint(); return;
-  }
-  var fill = (r.fill != null) ? r.fill : (r.lots / 3);   // 部位比例:發散上限八成、回檔不破才滿倉
-  var N = Math.max(1, Math.round(full * fill));
-  var fillLab = r.vol_add ? "波動放大·守月線加碼" : (r.pullback_add ? "回檔不破·滿倉" : (r.reduce_label ? r.reduce_label : (fill >= 1 ? "發散·滿倉" : (fill >= 0.5 ? "轉收斂·五成" : "收斂·底倉三成"))));
-  var word = dir > 0 ? "口多單" : "口空單";
-  // 建議口數(風險卡顯示;每日盤勢卡不放口數)
-  var warn = "";
-  if (forced) warn = '<div class="sub warn">⚠️ 本金小，滿倉這 1 口風險約 ' + (oneLot / cap * 100).toFixed(0) + '%，已超過所選 ' + (RISK * 100) + '%</div>';
-  else if (capped) warn = '<div class="sub warn">⚠️ 已達斷頭緩衝上限 ' + capMax + ' 口（撐得過跳空5%,其餘靠主動停損）</div>';
-  var eqNote = upnl ? ' · 權益 NT$' + fmt(cap, 0) + '（本金+浮盈 ' + (upnl >= 0 ? '+' : '') + fmt(upnl, 0) + '）' : '';
-  riskBox.innerHTML = "現在建議 <b>" + N + "</b> " + word +
-    '<div class="sub">滿倉上限 ' + full + ' 口 · 部位 ' + Math.round(fill * 100) + '%（' + fillLab + '） · 停損 ' + Math.round(stop) + ' 點（月線+隔日緩衝） · 一口風險 NT$' + fmt(oneLot, 0) + eqNote + '</div>' + warn;
-  riskBox.className = "result " + (dir > 0 ? "long" : "short");
-  window.__targetLots = N; renderHint();
-}
+function renderRisk() { window.__targetLots = 0; renderHint(); }
 
 function renderPos() {
   var r = window.__curRec; if (!r) return;
@@ -345,25 +299,7 @@ function renderPos() {
   renderHint();
 }
 
-function renderHint() {
-  var r = window.__curRec; if (!r) return;
-  var cur = parseFloat(posLots.value) || 0;
-  var curDir = window.__posDir || 1, sysDir = r.dir, target = window.__targetLots || 0;
-  if (cur <= 0) {
-    if (sysDir !== 0 && target > 0) {
-      hintBox.innerHTML = "🚦 系統為" + (sysDir > 0 ? "多方" : "空方") + " · 可進場 <b>" + target + "</b> 口" + (sysDir > 0 ? "多單" : "空單");
-      hintBox.className = "hint add"; hintBox.style.display = "block";
-    } else { hintBox.style.display = "none"; }
-    return;
-  }
-  hintBox.style.display = "block";
-  if (sysDir === 0) { hintBox.innerHTML = "🚦 系統轉<b>空手</b> · 建議出場全部 " + cur + " 口"; hintBox.className = "hint out"; return; }
-  if (sysDir !== curDir) { hintBox.innerHTML = "🔄 方向與系統<b>相反</b> · 建議平倉 " + cur + " 口" + (target > 0 ? "、反手 " + target + " 口" : ""); hintBox.className = "hint out"; return; }
-  var diff = target - cur;
-  if (diff > 0) { hintBox.innerHTML = "🔵 建議<b>加碼 " + diff + "</b> 口（目前 " + cur + " → 建議 " + target + "）"; hintBox.className = "hint add"; }
-  else if (diff < 0) { hintBox.innerHTML = "🟠 建議<b>減碼 " + (-diff) + "</b> 口（目前 " + cur + " → 建議 " + target + "）"; hintBox.className = "hint cut"; }
-  else { hintBox.innerHTML = "✅ 部位<b>符合建議</b>（" + target + " 口）· 續抱"; hintBox.className = "hint ok"; }
-}
+function renderHint() { hintBox.textContent = ""; hintBox.style.display = "none"; }
 
 function nearestIdx(d) {
   var best = 0;
